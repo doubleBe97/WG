@@ -7,8 +7,19 @@ export default function PurchaseItem({ purchase, roommates, onUpdate, onDelete }
   const [amount, setAmount] = useState(purchase.amount.toString());
   const [note, setNote] = useState(purchase.note);
   const [splitType, setSplitType] = useState(purchase.split_type);
+  const [splitWith, setSplitWith] = useState(() => {
+    try { return JSON.parse(purchase.split_with || '[]'); } catch { return []; }
+  });
   const [paidBy, setPaidBy] = useState(purchase.paid_by);
   const [purchaseDate, setPurchaseDate] = useState(purchase.purchase_date);
+
+  const others = roommates.filter(r => r.id !== paidBy);
+
+  const toggleSplitWith = (id) => {
+    setSplitWith(prev =>
+      prev.includes(id) ? prev.filter(i => i !== id) : [...prev, id]
+    );
+  };
 
   const handleSave = () => {
     if (!amount || parseFloat(amount) <= 0) return;
@@ -17,6 +28,7 @@ export default function PurchaseItem({ purchase, roommates, onUpdate, onDelete }
       paid_by: paidBy,
       note,
       split_type: splitType,
+      split_with: splitType === 'selective' ? splitWith : [],
       purchase_date: purchaseDate,
     });
     setEditing(false);
@@ -26,6 +38,7 @@ export default function PurchaseItem({ purchase, roommates, onUpdate, onDelete }
     setAmount(purchase.amount.toString());
     setNote(purchase.note);
     setSplitType(purchase.split_type);
+    try { setSplitWith(JSON.parse(purchase.split_with || '[]')); } catch { setSplitWith([]); }
     setPaidBy(purchase.paid_by);
     setPurchaseDate(purchase.purchase_date);
     setEditing(false);
@@ -42,6 +55,18 @@ export default function PurchaseItem({ purchase, roommates, onUpdate, onDelete }
     return d.toLocaleDateString('en-GB', { day: 'numeric', month: 'short' });
   };
 
+  // Parse split_with for display
+  let splitWithNames = [];
+  if (purchase.split_type === 'selective') {
+    try {
+      const ids = JSON.parse(purchase.split_with || '[]');
+      splitWithNames = ids.map(id => {
+        const r = roommates.find(rr => rr.id === id);
+        return r ? r.name : null;
+      }).filter(Boolean);
+    } catch {}
+  }
+
   if (editing) {
     return (
       <motion.div
@@ -56,9 +81,10 @@ export default function PurchaseItem({ purchase, roommates, onUpdate, onDelete }
               onChange={e => setAmount(e.target.value)}
               className="w-full h-9 pl-5 pr-2 rounded-lg bg-[var(--bg-secondary)] text-sm outline-none" />
           </div>
-          <select value={splitType} onChange={e => setSplitType(e.target.value)}
+          <select value={splitType} onChange={e => { setSplitType(e.target.value); if (e.target.value !== 'selective') setSplitWith([]); }}
             className="h-9 px-2 rounded-lg bg-[var(--bg-secondary)] text-xs outline-none">
-            <option value="shared">3-way</option>
+            <option value="shared">All</option>
+            <option value="selective">Split</option>
             <option value="personal">Mine</option>
           </select>
           <select value={paidBy} onChange={e => setPaidBy(Number(e.target.value))}
@@ -66,6 +92,23 @@ export default function PurchaseItem({ purchase, roommates, onUpdate, onDelete }
             {roommates.map(r => <option key={r.id} value={r.id}>{r.name}</option>)}
           </select>
         </div>
+
+        {splitType === 'selective' && others.length > 0 && (
+          <div className="flex flex-wrap gap-1.5">
+            {others.map(r => (
+              <button key={r.id} type="button" onClick={() => toggleSplitWith(r.id)}
+                className={`text-xs px-2.5 py-1 rounded-full transition-all ${
+                  splitWith.includes(r.id)
+                    ? 'bg-[var(--accent)]/15 text-[var(--accent)] border border-[var(--accent)]/30'
+                    : 'bg-[var(--bg-secondary)] text-[var(--text-secondary)] border border-[var(--border)]'
+                }`}
+              >
+                {r.name}
+              </button>
+            ))}
+          </div>
+        )}
+
         <div className="flex gap-2">
           <input type="text" value={note} onChange={e => setNote(e.target.value)}
             placeholder="Note" className="flex-1 h-8 px-2 rounded-lg bg-[var(--bg-secondary)] text-xs outline-none" />
@@ -92,7 +135,7 @@ export default function PurchaseItem({ purchase, roommates, onUpdate, onDelete }
       animate={{ opacity: 1, y: 0 }}
       layout
       className={`group flex items-center gap-2 px-3 py-3 rounded-xl border transition-all duration-200
-        ${purchase.split_type === 'shared'
+        ${purchase.split_type === 'shared' || purchase.split_type === 'selective'
           ? 'bg-[var(--bg-card)] border-[var(--border)]'
           : 'bg-[var(--bg-card)]/50 border-[var(--border)] border-dashed'
         }`}
@@ -110,6 +153,10 @@ export default function PurchaseItem({ purchase, roommates, onUpdate, onDelete }
             <span className="text-[10px] px-1.5 py-0.5 rounded-full bg-[var(--badge-personal)]/10 text-[var(--badge-personal)] border border-[var(--badge-personal)]/20">
               personal
             </span>
+          ) : purchase.split_type === 'selective' ? (
+            <span className="text-[10px] px-1.5 py-0.5 rounded-full bg-[var(--accent)]/10 text-[var(--accent)] border border-[var(--accent)]/20">
+              {splitWithNames.length > 0 ? splitWithNames.join(' & ') : 'split'}
+            </span>
           ) : (
             <span className="text-[10px] px-1.5 py-0.5 rounded-full bg-[var(--badge-shared)]/10 text-[var(--badge-shared)] border border-[var(--badge-shared)]/20">
               shared
@@ -123,10 +170,10 @@ export default function PurchaseItem({ purchase, roommates, onUpdate, onDelete }
 
       {/* Amount */}
       <div className="text-right flex-shrink-0">
-        <div className="font-display text-base">€{purchase.amount.toFixed(2)}</div>
+        <div className="font-display text-base">&euro;{purchase.amount.toFixed(2)}</div>
       </div>
 
-      {/* Actions - always visible on mobile, hover on desktop */}
+      {/* Actions */}
       <div className="flex gap-1 sm:opacity-0 sm:group-hover:opacity-100 transition-opacity">
         <button onClick={() => setEditing(true)}
           className="p-1.5 rounded-lg hover:bg-[var(--bg-secondary)] text-[var(--text-secondary)] active:scale-90">

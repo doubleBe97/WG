@@ -13,7 +13,10 @@
       "mcp__plugin_context-mode_context-mode__ctx_execute",
       "Bash(taskkill //F //IM node.exe)",
       "Bash(echo \"EXIT: $?\")",
-      "Bash(pnpm run *)"
+      "Bash(pnpm run *)",
+      "Bash(git rm *)",
+      "Bash(pnpm --version)",
+      "Bash(pkill -f \"node server/index.js\")"
     ]
   }
 }
