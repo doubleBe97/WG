@@ -41,20 +41,22 @@ app.get('/api/purchases', (req, res) => {
 
 app.post('/api/purchases', (req, res) => {
   const { amount, paid_by, note, split_type, purchase_date } = req.body;
-  if (!amount || amount <= 0) return res.status(400).json({ error: 'valid amount required' });
+  const parsedAmount = parseFloat(amount);
+  if (!Number.isFinite(parsedAmount) || parsedAmount <= 0) return res.status(400).json({ error: 'valid amount required' });
   if (!paid_by) return res.status(400).json({ error: 'paid_by (roommate id) required' });
   const split = split_type || 'shared';
   if (!['shared', 'personal'].includes(split)) return res.status(400).json({ error: 'invalid split_type' });
   const date = purchase_date || new Date().toISOString().split('T')[0];
-  const id = createPurchase({ amount: parseFloat(amount), paid_by: parseInt(paid_by), note, split_type: split, purchase_date: date });
+  const id = createPurchase({ amount: parsedAmount, paid_by: parseInt(paid_by), note, split_type: split, purchase_date: date });
   res.status(201).json({ id });
 });
 
 app.put('/api/purchases/:id', (req, res) => {
   const { amount, paid_by, note, split_type, purchase_date } = req.body;
-  if (!amount || amount <= 0) return res.status(400).json({ error: 'valid amount required' });
+  const parsedAmount = parseFloat(amount);
+  if (!Number.isFinite(parsedAmount) || parsedAmount <= 0) return res.status(400).json({ error: 'valid amount required' });
   updatePurchase(parseInt(req.params.id), {
-    amount: parseFloat(amount),
+    amount: parsedAmount,
     paid_by: parseInt(paid_by),
     note, split_type, purchase_date
   });

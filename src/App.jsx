@@ -6,7 +6,7 @@ import PurchaseForm from './components/PurchaseForm';
 import BalanceCards from './components/BalanceCards';
 import PurchaseList from './components/PurchaseList';
 import FooterActions from './components/FooterActions';
-import { motion } from 'framer-motion';
+import { motion, AnimatePresence } from 'framer-motion';
 
 const API = '/api';
 
@@ -50,6 +50,7 @@ export default function App() {
   const [loading, setLoading] = useState(true);
   const [namePickerReady, setNamePickerReady] = useState(false);
   const [toast, setToast] = useState(null);
+  const [showSettlements, setShowSettlements] = useState(false);
 
   const showToast = useCallback((msg) => setToast(msg), []);
   const hideToast = useCallback(() => setToast(null), []);
@@ -210,8 +211,56 @@ export default function App() {
           balances={balances}
           onSettle={handleSettle}
           settlements={settlements}
+          onShowSettlements={() => setShowSettlements(true)}
         />
       </main>
+
+      {/* Settlements History Modal */}
+      <AnimatePresence>
+        {showSettlements && (
+          <>
+            <motion.div
+              initial={{ opacity: 0 }}
+              animate={{ opacity: 1 }}
+              exit={{ opacity: 0 }}
+              onClick={() => setShowSettlements(false)}
+              className="fixed inset-0 bg-black/40 z-40"
+            />
+            <motion.div
+              initial={{ opacity: 0, scale: 0.95 }}
+              animate={{ opacity: 1, scale: 1 }}
+              exit={{ opacity: 0, scale: 0.95 }}
+              className="fixed inset-x-4 top-20 z-50 max-w-sm mx-auto bg-[var(--bg-card)] border border-[var(--border)] rounded-2xl p-6 shadow-xl max-h-[70vh] overflow-y-auto"
+            >
+              <h3 className="font-display text-lg mb-4">Settlement History</h3>
+              {settlements.length === 0 ? (
+                <p className="text-sm text-[var(--text-secondary)]">No past settlements.</p>
+              ) : (
+                <div className="space-y-3">
+                  {settlements.map(s => {
+                    const summary = JSON.parse(s.summary);
+                    return (
+                      <div key={s.id} className="p-3 rounded-xl bg-[var(--bg-secondary)] text-sm">
+                        <div className="text-xs text-[var(--text-secondary)] mb-1">
+                          {new Date(s.settled_at).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' })}
+                        </div>
+                        <div className="font-medium">€{s.total_shared.toFixed(2)} total</div>
+                        <div className="text-xs text-[var(--text-secondary)] mt-1">
+                          {Array.isArray(summary) ? summary.map(p => `${p.name}: €${p.total_paid_shared.toFixed(2)}`).join(' · ') : ''}
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
+              <button onClick={() => setShowSettlements(false)}
+                className="mt-4 w-full h-11 rounded-xl bg-[var(--bg-secondary)] text-sm font-medium hover:bg-[var(--border)] transition-colors">
+                Close
+              </button>
+            </motion.div>
+          </>
+        )}
+      </AnimatePresence>
     </div>
   );
 }

@@ -8,6 +8,7 @@ export default function PurchaseItem({ purchase, roommates, onUpdate, onDelete }
   const [note, setNote] = useState(purchase.note);
   const [splitType, setSplitType] = useState(purchase.split_type);
   const [paidBy, setPaidBy] = useState(purchase.paid_by);
+  const [purchaseDate, setPurchaseDate] = useState(purchase.purchase_date);
 
   const handleSave = () => {
     if (!amount || parseFloat(amount) <= 0) return;
@@ -16,7 +17,7 @@ export default function PurchaseItem({ purchase, roommates, onUpdate, onDelete }
       paid_by: paidBy,
       note,
       split_type: splitType,
-      purchase_date: purchase.purchase_date,
+      purchase_date: purchaseDate,
     });
     setEditing(false);
   };
@@ -26,7 +27,14 @@ export default function PurchaseItem({ purchase, roommates, onUpdate, onDelete }
     setNote(purchase.note);
     setSplitType(purchase.split_type);
     setPaidBy(purchase.paid_by);
+    setPurchaseDate(purchase.purchase_date);
     setEditing(false);
+  };
+
+  const handleDelete = () => {
+    if (window.confirm('Delete this purchase?')) {
+      onDelete(purchase.id);
+    }
   };
 
   const formatDate = (dateStr) => {
@@ -58,8 +66,12 @@ export default function PurchaseItem({ purchase, roommates, onUpdate, onDelete }
             {roommates.map(r => <option key={r.id} value={r.id}>{r.name}</option>)}
           </select>
         </div>
-        <input type="text" value={note} onChange={e => setNote(e.target.value)}
-          placeholder="Note" className="w-full h-8 px-2 rounded-lg bg-[var(--bg-secondary)] text-xs outline-none" />
+        <div className="flex gap-2">
+          <input type="text" value={note} onChange={e => setNote(e.target.value)}
+            placeholder="Note" className="flex-1 h-8 px-2 rounded-lg bg-[var(--bg-secondary)] text-xs outline-none" />
+          <input type="date" value={purchaseDate} onChange={e => setPurchaseDate(e.target.value)}
+            className="h-8 px-2 rounded-lg bg-[var(--bg-secondary)] text-xs outline-none w-32" />
+        </div>
         <div className="flex gap-2 justify-end">
           <button onClick={handleSave}
             className="h-8 px-3 rounded-lg bg-[var(--positive)] text-white text-xs font-medium flex items-center gap-1">
@@ -79,20 +91,20 @@ export default function PurchaseItem({ purchase, roommates, onUpdate, onDelete }
       initial={{ opacity: 0, y: 10 }}
       animate={{ opacity: 1, y: 0 }}
       layout
-      className={`group flex items-center gap-3 px-4 py-3 rounded-xl border transition-all duration-200
+      className={`group flex items-center gap-2 px-3 py-3 rounded-xl border transition-all duration-200
         ${purchase.split_type === 'shared'
           ? 'bg-[var(--bg-card)] border-[var(--border)]'
           : 'bg-[var(--bg-card)]/50 border-[var(--border)] border-dashed'
         }`}
     >
       {/* Date */}
-      <div className="text-[10px] text-[var(--text-secondary)] w-10 flex-shrink-0 leading-tight">
+      <div className="text-[10px] text-[var(--text-secondary)] w-9 flex-shrink-0 leading-tight">
         {formatDate(purchase.purchase_date)}
       </div>
 
       {/* Payer + note */}
       <div className="flex-1 min-w-0">
-        <div className="flex items-center gap-2">
+        <div className="flex items-center gap-1.5">
           <span className="text-sm font-medium">{purchase.paid_by_name}</span>
           {purchase.split_type === 'personal' ? (
             <span className="text-[10px] px-1.5 py-0.5 rounded-full bg-[var(--badge-personal)]/10 text-[var(--badge-personal)] border border-[var(--badge-personal)]/20">
@@ -114,14 +126,14 @@ export default function PurchaseItem({ purchase, roommates, onUpdate, onDelete }
         <div className="font-display text-base">€{purchase.amount.toFixed(2)}</div>
       </div>
 
-      {/* Actions */}
-      <div className="flex gap-1 opacity-0 group-hover:opacity-100 transition-opacity">
+      {/* Actions - always visible on mobile, hover on desktop */}
+      <div className="flex gap-1 sm:opacity-0 sm:group-hover:opacity-100 transition-opacity">
         <button onClick={() => setEditing(true)}
-          className="p-1.5 rounded-lg hover:bg-[var(--bg-secondary)] text-[var(--text-secondary)]">
+          className="p-1.5 rounded-lg hover:bg-[var(--bg-secondary)] text-[var(--text-secondary)] active:scale-90">
           <Pencil size={14} />
         </button>
-        <button onClick={() => onDelete(purchase.id)}
-          className="p-1.5 rounded-lg hover:bg-red-50 dark:hover:bg-red-900/20 text-[var(--negative)]">
+        <button onClick={handleDelete}
+          className="p-1.5 rounded-lg hover:bg-red-50 dark:hover:bg-red-900/20 text-[var(--negative)] active:scale-90">
           <Trash2 size={14} />
         </button>
       </div>
