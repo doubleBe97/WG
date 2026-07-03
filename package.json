@@ -17,7 +17,8 @@
     "lucide-react": "^0.400.0",
     "express": "^4.21.0",
     "better-sqlite3": "^11.0.0",
-    "cors": "^2.8.5"
+    "cors": "^2.8.5",
+    "lenis": "^1.1.0"
   },
   "devDependencies": {
     "@vitejs/plugin-react": "^4.3.0",
