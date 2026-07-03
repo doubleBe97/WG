@@ -1,0 +1,54 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+:root {
+  --bg-primary: #faf6f0;
+  --bg-secondary: #f0ebe3;
+  --bg-card: #ffffff;
+  --text-primary: #1a1a1a;
+  --text-secondary: #6b6258;
+  --accent: #c76b4a;
+  --accent-hover: #a8553a;
+  --border: #e5ddd3;
+  --badge-shared: #c76b4a;
+  --badge-personal: #8b8b8b;
+  --positive: #2d8a4e;
+  --negative: #c74a4a;
+}
+
+.dark {
+  --bg-primary: #1a1a1a;
+  --bg-secondary: #222222;
+  --bg-card: #2a2a2a;
+  --text-primary: #f0ebe3;
+  --text-secondary: #a09888;
+  --accent: #c76b4a;
+  --accent-hover: #d88465;
+  --border: #3a3a3a;
+  --badge-shared: #c76b4a;
+  --badge-personal: #6b6b6b;
+  --positive: #4ade80;
+  --negative: #f87171;
+}
+
+html {
+  scroll-behavior: smooth;
+}
+
+body {
+  background-color: var(--bg-primary);
+  color: var(--text-primary);
+  font-family: 'Outfit', sans-serif;
+  -webkit-tap-highlight-color: transparent;
+}
+
+/* Remove number input spinners */
+input[type="number"]::-webkit-inner-spin-button,
+input[type="number"]::-webkit-outer-spin-button {
+  -webkit-appearance: none;
+  margin: 0;
+}
+input[type="number"] {
+  -moz-appearance: textfield;
+}
