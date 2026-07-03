@@ -7,6 +7,18 @@
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <link href="https://fonts.googleapis.com/css2?family=DM+Serif+Display:ital@0;1&family=Outfit:wght@300;400;500;600&display=swap" rel="stylesheet" />
+    <script>
+      (function() {
+        var theme;
+        try { theme = localStorage.getItem('wg-theme'); } catch(e) {}
+        if (theme) {
+          document.documentElement.classList.toggle('dark', theme === 'dark');
+        } else {
+          try { document.documentElement.classList.toggle('dark', window.matchMedia('(prefers-color-scheme: dark)').matches); }
+          catch(e) { document.documentElement.classList.add('dark'); }
+        }
+      })();
+    </script>
     <title>WG Groceries</title>
   </head>
   <body class="bg-cream dark:bg-charcoal text-charcoal dark:text-cream font-body">

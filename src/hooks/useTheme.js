@@ -1,20 +1,27 @@
 import { useState, useEffect } from 'react';
 
+function getStored(key) {
+  try { return localStorage.getItem(key); } catch { return null; }
+}
+function setStored(key, val) {
+  try { localStorage.setItem(key, val); } catch { /* noop */ }
+}
+
 export function useTheme() {
   const [isDark, setIsDark] = useState(() => {
-    const stored = localStorage.getItem('wg-theme');
+    const stored = getStored('wg-theme');
     if (stored) return stored === 'dark';
-    return window.matchMedia('(prefers-color-scheme: dark)').matches;
+    try {
+      return window.matchMedia('(prefers-color-scheme: dark)').matches;
+    } catch {
+      return true; // default dark
+    }
   });
 
   useEffect(() => {
     const root = document.documentElement;
-    if (isDark) {
-      root.classList.add('dark');
-    } else {
-      root.classList.remove('dark');
-    }
-    localStorage.setItem('wg-theme', isDark ? 'dark' : 'light');
+    root.classList.toggle('dark', isDark);
+    setStored('wg-theme', isDark ? 'dark' : 'light');
   }, [isDark]);
 
   const toggleTheme = () => setIsDark(prev => !prev);
