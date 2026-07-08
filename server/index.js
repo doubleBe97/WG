@@ -105,7 +105,7 @@ app.post('/api/purchases', requireAuth, (req, res) => {
   if (!paid_by) return res.status(400).json({ error: 'paid_by (roommate id) required' });
   if (parseInt(paid_by) !== req.user.id) return res.status(403).json({ error: 'Cannot purchase as another user' });
   const split = split_type || 'shared';
-  if (!['shared', 'personal', 'selective'].includes(split)) return res.status(400).json({ error: 'invalid split_type' });
+  if (!['shared', 'personal', 'selective', 'delivery'].includes(split)) return res.status(400).json({ error: 'invalid split_type' });
   const date = purchase_date || new Date().toISOString().split('T')[0];
   const id = createPurchase({ amount: parsedAmount, paid_by: parseInt(paid_by), note, split_type: split, split_with: split_with || [], purchase_date: date });
   res.status(201).json({ id });

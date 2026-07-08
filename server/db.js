@@ -187,7 +187,7 @@ export function getBalances() {
 
   const purchases = db.prepare(`
     SELECT amount, paid_by, split_type, split_with FROM purchases
-    WHERE split_type IN ('shared', 'selective') AND deleted = 0
+    WHERE split_type IN ('shared', 'selective', 'delivery') AND deleted = 0
   `).all();
 
   // Initialize accumulators
@@ -204,6 +204,11 @@ export function getBalances() {
     if (p.split_type === 'shared') {
       const share = p.amount / n;
       for (const r of roommates) owed[r.id] += share;
+    } else if (p.split_type === 'delivery') {
+      // delivery: selected person pays 100%
+      const withIds = JSON.parse(p.split_with || '[]');
+      const recipient = withIds[0];
+      if (recipient) owed[recipient] += p.amount;
     } else {
       // selective split
       const withIds = JSON.parse(p.split_with || '[]');
@@ -238,7 +243,7 @@ export function settleUp() {
   const summary = JSON.stringify(balances.per_person);
 
   const tx = db.transaction(() => {
-    db.prepare("UPDATE purchases SET deleted = 1 WHERE split_type IN ('shared', 'selective') AND deleted = 0").run();
+    db.prepare("UPDATE purchases SET deleted = 1 WHERE split_type IN ('shared', 'selective', 'delivery') AND deleted = 0").run();
     db.prepare('INSERT INTO settlements (total_shared, summary) VALUES (?, ?)').run(totalShared, summary);
   });
   tx();
@@ -252,7 +257,7 @@ export function getMonthlySummary() {
   return db.prepare(`
     SELECT strftime('%Y-%m', purchase_date) AS month,
            r.name,
-           SUM(CASE WHEN p.split_type IN ('shared', 'selective') THEN p.amount ELSE 0 END) AS shared_amount,
+           SUM(CASE WHEN p.split_type IN ('shared', 'selective', 'delivery') THEN p.amount ELSE 0 END) AS shared_amount,
            SUM(CASE WHEN p.split_type = 'personal' THEN p.amount ELSE 0 END) AS personal_amount
     FROM purchases p
     JOIN roommates r ON r.id = p.paid_by

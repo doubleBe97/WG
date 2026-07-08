@@ -28,7 +28,7 @@ export default function PurchaseItem({ purchase, roommates, onUpdate, onDelete }
       paid_by: paidBy,
       note,
       split_type: splitType,
-      split_with: splitType === 'selective' ? splitWith : [],
+      split_with: splitType === 'selective' || splitType === 'delivery' ? splitWith : [],
       purchase_date: purchaseDate,
     });
     setEditing(false);
@@ -57,7 +57,7 @@ export default function PurchaseItem({ purchase, roommates, onUpdate, onDelete }
 
   // Parse split_with for display
   let splitWithNames = [];
-  if (purchase.split_type === 'selective') {
+  if (purchase.split_type === 'selective' || purchase.split_type === 'delivery') {
     try {
       const ids = JSON.parse(purchase.split_with || '[]');
       splitWithNames = ids.map(id => {
@@ -81,11 +81,11 @@ export default function PurchaseItem({ purchase, roommates, onUpdate, onDelete }
               onChange={e => setAmount(e.target.value)}
               className="w-full h-9 pl-5 pr-2 rounded-lg bg-[var(--bg-secondary)] text-sm outline-none" />
           </div>
-          <select value={splitType} onChange={e => { setSplitType(e.target.value); if (e.target.value !== 'selective') setSplitWith([]); }}
+          <select value={splitType} onChange={e => { setSplitType(e.target.value); if (e.target.value !== 'selective' && e.target.value !== 'delivery') setSplitWith([]); }}
             className="h-9 px-2 rounded-lg bg-[var(--bg-secondary)] text-xs outline-none">
             <option value="shared">All</option>
             <option value="selective">Split</option>
-            <option value="personal">Mine</option>
+            <option value="delivery">Delivery</option>
           </select>
           <select value={paidBy} onChange={e => setPaidBy(Number(e.target.value))}
             className="h-9 px-2 rounded-lg bg-[var(--bg-secondary)] text-xs outline-none">
@@ -93,10 +93,26 @@ export default function PurchaseItem({ purchase, roommates, onUpdate, onDelete }
           </select>
         </div>
 
-        {splitType === 'selective' && others.length > 0 && (
+        {splitType === 'selective' && (
           <div className="flex flex-wrap gap-1.5">
             {others.map(r => (
               <button key={r.id} type="button" onClick={() => toggleSplitWith(r.id)}
+                className={`text-xs px-2.5 py-1 rounded-full transition-all ${
+                  splitWith.includes(r.id)
+                    ? 'bg-[var(--accent)]/15 text-[var(--accent)] border border-[var(--accent)]/30'
+                    : 'bg-[var(--bg-secondary)] text-[var(--text-secondary)] border border-[var(--border)]'
+                }`}
+              >
+                {r.name}
+              </button>
+            ))}
+          </div>
+        )}
+
+        {splitType === 'delivery' && (
+          <div className="flex flex-wrap gap-1.5">
+            {others.map(r => (
+              <button key={r.id} type="button" onClick={() => setSplitWith(splitWith[0] === r.id ? [] : [r.id])}
                 className={`text-xs px-2.5 py-1 rounded-full transition-all ${
                   splitWith.includes(r.id)
                     ? 'bg-[var(--accent)]/15 text-[var(--accent)] border border-[var(--accent)]/30'
@@ -135,9 +151,9 @@ export default function PurchaseItem({ purchase, roommates, onUpdate, onDelete }
       animate={{ opacity: 1, y: 0 }}
       layout
       className={`group flex items-center gap-2 px-3 py-3 rounded-xl border transition-all duration-200
-        ${purchase.split_type === 'shared' || purchase.split_type === 'selective'
-          ? 'bg-[var(--bg-card)] border-[var(--border)]'
-          : 'bg-[var(--bg-card)]/50 border-[var(--border)] border-dashed'
+        ${purchase.split_type === 'personal'
+          ? 'bg-[var(--bg-card)]/50 border-[var(--border)] border-dashed'
+          : 'bg-[var(--bg-card)] border-[var(--border)]'
         }`}
     >
       {/* Date */}
@@ -152,6 +168,10 @@ export default function PurchaseItem({ purchase, roommates, onUpdate, onDelete }
           {purchase.split_type === 'personal' ? (
             <span className="text-[10px] px-1.5 py-0.5 rounded-full bg-[var(--badge-personal)]/10 text-[var(--badge-personal)] border border-[var(--badge-personal)]/20">
               personal
+            </span>
+          ) : purchase.split_type === 'delivery' ? (
+            <span className="text-[10px] px-1.5 py-0.5 rounded-full bg-[var(--accent)]/10 text-[var(--accent)] border border-[var(--accent)]/20">
+              for {splitWithNames.length > 0 ? splitWithNames[0] : 'someone'}
             </span>
           ) : purchase.split_type === 'selective' ? (
             <span className="text-[10px] px-1.5 py-0.5 rounded-full bg-[var(--accent)]/10 text-[var(--accent)] border border-[var(--accent)]/20">

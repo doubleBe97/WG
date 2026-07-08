@@ -1,4 +1,4 @@
-import { useState, useRef, useEffect, useCallback } from 'react';
+import { useState, useRef, useEffect } from 'react';
 import { Plus, X } from 'lucide-react';
 import { motion } from 'framer-motion';
 
@@ -84,7 +84,7 @@ export default function PurchaseForm({ roommates, sessionId, onSubmit }) {
         paid_by: sessionId,
         note,
         split_type: splitType,
-        split_with: splitType === 'selective' ? splitWith : [],
+        split_with: splitType === 'selective' || splitType === 'delivery' ? splitWith : [],
         purchase_date: purchaseDate,
       });
       setAmount('');
@@ -104,7 +104,7 @@ export default function PurchaseForm({ roommates, sessionId, onSubmit }) {
   const splitOptions = [
     { value: 'shared', label: 'All' },
     { value: 'selective', label: 'Split' },
-    { value: 'personal', label: 'Mine' },
+    { value: 'delivery', label: 'Delivery' },
   ];
 
   return (
@@ -140,7 +140,7 @@ export default function PurchaseForm({ roommates, sessionId, onSubmit }) {
             <button
               key={opt.value}
               type="button"
-              onClick={() => { setSplitType(opt.value); if (opt.value !== 'selective') setSplitWith([]); }}
+              onClick={() => { setSplitType(opt.value); if (opt.value !== 'selective' && opt.value !== 'delivery') setSplitWith([]); }}
               className={`px-3 rounded-md text-xs font-medium transition-all ${
                 splitType === opt.value
                   ? 'bg-[var(--accent)] text-white shadow-sm'
@@ -164,32 +164,24 @@ export default function PurchaseForm({ roommates, sessionId, onSubmit }) {
       </div>
 
       {/* Selective split — roommate picker */}
-      {splitType === 'selective' && others.length > 0 && (
-        <motion.div
-          initial={{ opacity: 0, height: 0 }}
-          animate={{ opacity: 1, height: 'auto' }}
-          className="flex flex-wrap gap-2"
-        >
-          <span className="text-xs text-[var(--text-secondary)] self-center mr-1">Split with:</span>
-          {others.map(r => {
-            const selected = splitWith.includes(r.id);
-            return (
-              <button
-                key={r.id}
-                type="button"
-                onClick={() => toggleSplitWith(r.id)}
-                className={`flex items-center gap-1.5 h-8 px-3 rounded-full text-xs font-medium transition-all ${
-                  selected
-                    ? 'bg-[var(--accent)]/15 text-[var(--accent)] border border-[var(--accent)]/30'
-                    : 'bg-[var(--bg-secondary)] text-[var(--text-secondary)] border border-[var(--border)] hover:border-[var(--accent)]/50'
-                }`}
-              >
-                {selected && <X size={12} />}
-                {r.name}
-              </button>
-            );
-          })}
-        </motion.div>
+      {splitType === 'selective' && (
+        <RoommatePicker
+          roommates={others}
+          selected={splitWith}
+          onToggle={toggleSplitWith}
+          label="Split with:"
+          multi
+        />
+      )}
+
+      {/* Delivery — pick one person who pays 100% */}
+      {splitType === 'delivery' && (
+        <RoommatePicker
+          roommates={others}
+          selected={splitWith}
+          onSelect={(id) => setSplitWith(splitWith[0] === id ? [] : [id])}
+          label="For:"
+        />
       )}
 
       {/* Note + date row */}
@@ -236,5 +228,36 @@ export default function PurchaseForm({ roommates, sessionId, onSubmit }) {
         />
       </div>
     </motion.form>
+  );
+}
+
+function RoommatePicker({ roommates, selected, onToggle, onSelect, label, multi }) {
+  return (
+    <motion.div
+      initial={{ opacity: 0, height: 0 }}
+      animate={{ opacity: 1, height: 'auto' }}
+      className="flex flex-wrap gap-2"
+    >
+      <span className="text-xs text-[var(--text-secondary)] self-center mr-1">{label}</span>
+      {roommates.map(r => {
+        const isSelected = selected.includes(r.id);
+        const handleClick = multi ? () => onToggle(r.id) : () => onSelect(r.id);
+        return (
+          <button
+            key={r.id}
+            type="button"
+            onClick={handleClick}
+            className={`flex items-center gap-1.5 h-8 px-3 rounded-full text-xs font-medium transition-all ${
+              isSelected
+                ? 'bg-[var(--accent)]/15 text-[var(--accent)] border border-[var(--accent)]/30'
+                : 'bg-[var(--bg-secondary)] text-[var(--text-secondary)] border border-[var(--border)] hover:border-[var(--accent)]/50'
+            }`}
+          >
+            {isSelected && <X size={12} />}
+            {r.name}
+          </button>
+        );
+      })}
+    </motion.div>
   );
 }
