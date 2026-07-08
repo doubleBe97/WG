@@ -8,7 +8,8 @@ import { initDb, getRoommates, updateRoommates, createPurchase, updatePurchase,
          deleteAllSessions, getSuggestions } from './db.js';
 
 const app = express();
-const PORT = process.env.PORT || 3001;
+const PORT = process.env.PORT || 3004;
+console.log("Server running on port: ", PORT)
 
 app.use(cors());
 app.use(express.json());
