@@ -6,7 +6,8 @@ export default defineConfig({
   server: {
     open: true,
     port: 3005,
-    host: '127.0.0.1',
+    host: 'localhost',
+    allowedHosts: ['wg.diaablostino.de'],
     proxy: {
       '/api': 'http://localhost:3004'
     }
