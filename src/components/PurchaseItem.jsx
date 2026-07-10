@@ -77,8 +77,11 @@ export default function PurchaseItem({ purchase, roommates, onUpdate, onDelete }
         <div className="flex gap-2">
           <div className="relative flex-1">
             <span className="absolute left-2 top-1/2 -translate-y-1/2 text-xs text-[var(--text-secondary)]">&euro;</span>
-            <input type="number" step="0.01" value={amount}
-              onChange={e => setAmount(e.target.value)}
+            <input type="text" inputMode="decimal" value={amount}
+              onChange={e => {
+                const val = e.target.value;
+                if (/^[\d,.]*$/.test(val)) setAmount(val.replace(',', '.'));
+              }}
               className="w-full h-9 pl-5 pr-2 rounded-lg bg-[var(--bg-secondary)] text-sm outline-none" />
           </div>
           <select value={splitType} onChange={e => { setSplitType(e.target.value); if (e.target.value !== 'selective' && e.target.value !== 'delivery') setSplitWith([]); }}
@@ -112,7 +115,7 @@ export default function PurchaseItem({ purchase, roommates, onUpdate, onDelete }
         {splitType === 'delivery' && (
           <div className="flex flex-wrap gap-1.5">
             {others.map(r => (
-              <button key={r.id} type="button" onClick={() => setSplitWith(splitWith[0] === r.id ? [] : [r.id])}
+              <button key={r.id} type="button" onClick={() => toggleSplitWith(r.id)}
                 className={`text-xs px-2.5 py-1 rounded-full transition-all ${
                   splitWith.includes(r.id)
                     ? 'bg-[var(--accent)]/15 text-[var(--accent)] border border-[var(--accent)]/30'
@@ -171,7 +174,7 @@ export default function PurchaseItem({ purchase, roommates, onUpdate, onDelete }
             </span>
           ) : purchase.split_type === 'delivery' ? (
             <span className="text-[10px] px-1.5 py-0.5 rounded-full bg-[var(--accent)]/10 text-[var(--accent)] border border-[var(--accent)]/20">
-              for {splitWithNames.length > 0 ? splitWithNames[0] : 'someone'}
+              for {splitWithNames.length > 0 ? splitWithNames.join(' & ') : 'someone'}
             </span>
           ) : purchase.split_type === 'selective' ? (
             <span className="text-[10px] px-1.5 py-0.5 rounded-full bg-[var(--accent)]/10 text-[var(--accent)] border border-[var(--accent)]/20">

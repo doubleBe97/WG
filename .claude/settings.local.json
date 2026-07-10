@@ -17,7 +17,9 @@
       "Bash(git rm *)",
       "Bash(pnpm --version)",
       "Bash(pkill -f \"node server/index.js\")",
-      "mcp__plugin_context-mode_context-mode__ctx_execute_file"
+      "mcp__plugin_context-mode_context-mode__ctx_execute_file",
+      "Bash(npm run *)",
+      "PowerShell(Stop-Process *)"
     ]
   }
 }

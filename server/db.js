@@ -29,7 +29,7 @@ export function initDb() {
       amount REAL NOT NULL CHECK(amount > 0),
       paid_by INTEGER NOT NULL REFERENCES roommates(id),
       note TEXT DEFAULT '',
-      split_type TEXT NOT NULL,
+      split_type TEXT NOT NULL CHECK(split_type IN ('shared', 'personal', 'selective', 'delivery')),
       split_with TEXT DEFAULT '[]',
       purchase_date TEXT NOT NULL,
       created_at TEXT DEFAULT (datetime('now')),
@@ -56,21 +56,25 @@ export function initDb() {
     db.exec("ALTER TABLE roommates ADD COLUMN password_hash TEXT");
   }
 
-  // Add split_with column if running against old DB
-  const purColInfo = db.prepare("PRAGMA table_info('purchases')").all();
-  if (!purColInfo.find(c => c.name === 'split_with')) {
-    try { db.exec("ALTER TABLE purchases ADD COLUMN split_with TEXT DEFAULT '[]'"); } catch {}
-  }
-
-  // Remove old CHECK constraint on split_type so 'selective' works with existing DBs
-  const schemaRow = db.prepare("SELECT sql FROM sqlite_master WHERE name = 'purchases' AND sql LIKE '%CHECK%split_type%'").get();
-  if (schemaRow) {
-    try {
-      db.exec("PRAGMA writable_schema = ON");
-      const newSql = schemaRow.sql.replace(/CHECK\s*\(\s*split_type\s+IN\s*\([^)]+\)\s*\)\s*,?/i, '');
-      db.prepare("UPDATE sqlite_master SET sql = ? WHERE name = 'purchases'").run(newSql);
-      db.exec("PRAGMA writable_schema = OFF");
-    } catch (e) { /* migration best-effort */ }
+  // Add split_with column + updated CHECK constraint if running against old DB
+  const purchCols = db.prepare("PRAGMA table_info('purchases')").all();
+  if (!purchCols.find(c => c.name === 'split_with')) {
+    db.exec(`
+      CREATE TABLE purchases_v2 (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        amount REAL NOT NULL CHECK(amount > 0),
+        paid_by INTEGER NOT NULL REFERENCES roommates(id),
+        note TEXT DEFAULT '',
+        split_type TEXT NOT NULL CHECK(split_type IN ('shared', 'personal', 'selective', 'delivery')),
+        split_with TEXT DEFAULT '[]',
+        purchase_date TEXT NOT NULL,
+        created_at TEXT DEFAULT (datetime('now')),
+        deleted INTEGER DEFAULT 0
+      );
+      INSERT INTO purchases_v2 SELECT id, amount, paid_by, note, split_type, '[]', purchase_date, created_at, deleted FROM purchases;
+      DROP TABLE purchases;
+      ALTER TABLE purchases_v2 RENAME TO purchases;
+    `);
   }
 
   // Seed default roommates if empty
@@ -183,57 +187,58 @@ export function getPurchases() {
 
 export function getBalances() {
   const roommates = getRoommates();
-  const n = roommates.length;
+  const roommateCount = roommates.length;
 
-  const purchases = db.prepare(`
-    SELECT amount, paid_by, split_type, split_with FROM purchases
-    WHERE split_type IN ('shared', 'selective', 'delivery') AND deleted = 0
-  `).all();
+  // netPosition[person_id]: total balance effect (positive = owed money)
+  // sharedPaid[person_id]: total shared purchases paid by this person
+  const netPosition = {};
+  const sharedPaid = {};
+  for (const r of roommates) { netPosition[r.id] = 0; sharedPaid[r.id] = 0; }
 
-  // Initialize accumulators
-  const paid = {};   // roommate_id -> total paid
-  const owed = {};   // roommate_id -> total owed
-  for (const r of roommates) { paid[r.id] = 0; owed[r.id] = 0; }
-
-  let totalShared = 0;
+  const purchases = db.prepare(`SELECT * FROM purchases WHERE deleted = 0`).all();
 
   for (const p of purchases) {
-    totalShared += p.amount;
-    paid[p.paid_by] += p.amount;
+    const { amount, paid_by, split_type, split_with } = p;
+    const sw = JSON.parse(split_with || '[]');
 
-    if (p.split_type === 'shared') {
-      const share = p.amount / n;
-      for (const r of roommates) owed[r.id] += share;
-    } else if (p.split_type === 'delivery') {
-      // delivery: selected person pays 100%
-      const withIds = JSON.parse(p.split_with || '[]');
-      const recipient = withIds[0];
-      if (recipient) owed[recipient] += p.amount;
-    } else {
-      // selective split
-      const withIds = JSON.parse(p.split_with || '[]');
-      const count = 1 + withIds.length; // payer + selected
-      const share = p.amount / count;
-      owed[p.paid_by] += share;
-      for (const sid of withIds) owed[sid] += share;
+    if (split_type === 'shared') {
+      sharedPaid[paid_by] += amount;
+      // Each person owes fair share — tracked via fairShare below
+    } else if (split_type === 'selective') {
+      const share = amount / (1 + sw.length);
+      netPosition[paid_by] += amount - share;
+      for (const id of sw) {
+        if (netPosition[id] !== undefined) netPosition[id] -= share;
+      }
+    } else if (split_type === 'delivery') {
+      netPosition[paid_by] += amount;
+      for (const id of sw) {
+        if (netPosition[id] !== undefined) netPosition[id] -= amount / sw.length;
+      }
     }
+    // 'personal' — no effect on balances
   }
 
+  // Shared purchases fair share
+  const sharedTotal = purchases
+    .filter(p => p.split_type === 'shared')
+    .reduce((sum, p) => sum + p.amount, 0);
+  const fairShare = sharedTotal / roommateCount;
+
   const perPerson = roommates.map(r => {
-    const p = Math.round(paid[r.id] * 100) / 100;
-    const o = Math.round(owed[r.id] * 100) / 100;
+    const balance = Math.round((sharedPaid[r.id] + netPosition[r.id] - fairShare) * 100) / 100;
     return {
       id: r.id,
       name: r.name,
-      total_paid_shared: p,
-      fair_share: o,
-      net_balance: Math.round((p - o) * 100) / 100,
+      total_paid_shared: Math.round(sharedPaid[r.id] * 100) / 100,
+      fair_share: Math.round(fairShare * 100) / 100,
+      net_balance: balance,
     };
   });
 
   return {
     per_person: perPerson,
-    total_shared_spent: Math.round(totalShared * 100) / 100,
+    total_shared_spent: Math.round(sharedTotal * 100) / 100,
   };
 }
 
@@ -243,7 +248,9 @@ export function settleUp() {
   const summary = JSON.stringify(balances.per_person);
 
   const tx = db.transaction(() => {
+    // Soft-delete all non-personal purchases
     db.prepare("UPDATE purchases SET deleted = 1 WHERE split_type IN ('shared', 'selective', 'delivery') AND deleted = 0").run();
+    // Record settlement
     db.prepare('INSERT INTO settlements (total_shared, summary) VALUES (?, ?)').run(totalShared, summary);
   });
   tx();
@@ -257,7 +264,7 @@ export function getMonthlySummary() {
   return db.prepare(`
     SELECT strftime('%Y-%m', purchase_date) AS month,
            r.name,
-           SUM(CASE WHEN p.split_type IN ('shared', 'selective', 'delivery') THEN p.amount ELSE 0 END) AS shared_amount,
+           SUM(CASE WHEN p.split_type = 'shared' THEN p.amount ELSE 0 END) AS shared_amount,
            SUM(CASE WHEN p.split_type = 'personal' THEN p.amount ELSE 0 END) AS personal_amount
     FROM purchases p
     JOIN roommates r ON r.id = p.paid_by

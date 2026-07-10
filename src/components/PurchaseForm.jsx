@@ -120,17 +120,18 @@ export default function PurchaseForm({ roommates, sessionId, onSubmit }) {
           <span className="absolute left-3 top-1/2 -translate-y-1/2 text-[var(--text-secondary)] font-medium">&euro;</span>
           <input
             ref={amountRef}
-            type="number"
-            step="0.01"
-            min="0.01"
+            type="text"
+            inputMode="decimal"
             placeholder="0.00"
             value={amount}
-            onChange={(e) => setAmount(e.target.value)}
+            onChange={(e) => {
+              const val = e.target.value;
+              // Allow digits, one dot, one comma, empty, or trailing dot/comma
+              if (/^[\d,.]*$/.test(val)) setAmount(val.replace(',', '.'));
+            }}
             className="w-full h-12 pl-8 pr-4 rounded-lg bg-[var(--bg-secondary)] border border-[var(--border)]
-                       text-lg font-medium outline-none focus:border-[var(--accent)] transition-colors
-                       [appearance:textfield] [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none"
+                       text-lg font-medium outline-none focus:border-[var(--accent)] transition-colors"
             autoFocus
-            inputMode="decimal"
           />
         </div>
 
@@ -174,13 +175,14 @@ export default function PurchaseForm({ roommates, sessionId, onSubmit }) {
         />
       )}
 
-      {/* Delivery — pick one person who pays 100% */}
+      {/* Delivery — pick who gets the delivery */}
       {splitType === 'delivery' && (
         <RoommatePicker
           roommates={others}
           selected={splitWith}
-          onSelect={(id) => setSplitWith(splitWith[0] === id ? [] : [id])}
+          onToggle={toggleSplitWith}
           label="For:"
+          multi
         />
       )}
 
