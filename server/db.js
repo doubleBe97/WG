@@ -1,201 +1,169 @@
-import Database from 'better-sqlite3';
-import path from 'path';
-import fs from 'fs';
+import 'dotenv/config';
+import pg from 'pg';
 import crypto from 'crypto';
-import { fileURLToPath } from 'url';
 
-const __dirname = path.dirname(fileURLToPath(import.meta.url));
-const DB_PATH = path.join(__dirname, '..', 'data', 'wg.db');
+const { Pool } = pg;
 
-let db;
+const pool = new Pool({
+  connectionString: process.env.DATABASE_URL,
+  ssl: { rejectUnauthorized: false }, // Supabase pooler requires SSL
+});
 
-export function initDb() {
-  fs.mkdirSync(path.dirname(DB_PATH), { recursive: true });
+let initPromise = null;
 
-  db = new Database(DB_PATH);
-  db.pragma('journal_mode = WAL');
-  db.pragma('foreign_keys = ON');
-
-  db.exec(`
+async function _initDb() {
+  await pool.query(`
     CREATE TABLE IF NOT EXISTS roommates (
-      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      id SERIAL PRIMARY KEY,
       name TEXT UNIQUE NOT NULL,
       password_hash TEXT,
-      created_at TEXT DEFAULT (datetime('now'))
+      created_at TIMESTAMPTZ DEFAULT now()
     );
-
     CREATE TABLE IF NOT EXISTS purchases (
-      id INTEGER PRIMARY KEY AUTOINCREMENT,
-      amount REAL NOT NULL CHECK(amount > 0),
+      id SERIAL PRIMARY KEY,
+      amount NUMERIC NOT NULL CHECK (amount > 0),
       paid_by INTEGER NOT NULL REFERENCES roommates(id),
       note TEXT DEFAULT '',
-      split_type TEXT NOT NULL CHECK(split_type IN ('shared', 'personal', 'selective', 'delivery')),
+      split_type TEXT NOT NULL CHECK (split_type IN ('shared', 'personal', 'selective', 'delivery')),
       split_with TEXT DEFAULT '[]',
       purchase_date TEXT NOT NULL,
-      created_at TEXT DEFAULT (datetime('now')),
+      created_at TIMESTAMPTZ DEFAULT now(),
       deleted INTEGER DEFAULT 0
     );
-
     CREATE TABLE IF NOT EXISTS settlements (
-      id INTEGER PRIMARY KEY AUTOINCREMENT,
-      settled_at TEXT DEFAULT (datetime('now')),
-      total_shared REAL NOT NULL,
+      id SERIAL PRIMARY KEY,
+      settled_at TIMESTAMPTZ DEFAULT now(),
+      total_shared NUMERIC NOT NULL,
       summary TEXT NOT NULL
     );
-
     CREATE TABLE IF NOT EXISTS sessions (
       token TEXT PRIMARY KEY,
       roommate_id INTEGER NOT NULL REFERENCES roommates(id),
-      created_at TEXT DEFAULT (datetime('now'))
+      created_at TIMESTAMPTZ DEFAULT now()
     );
   `);
 
-  // Add password_hash column if running against old DB
-  const colInfo = db.prepare("PRAGMA table_info('roommates')").all();
-  if (!colInfo.find(c => c.name === 'password_hash')) {
-    db.exec("ALTER TABLE roommates ADD COLUMN password_hash TEXT");
-  }
-
-  // Add split_with column + updated CHECK constraint if running against old DB
-  const purchCols = db.prepare("PRAGMA table_info('purchases')").all();
-  if (!purchCols.find(c => c.name === 'split_with')) {
-    db.exec(`
-      CREATE TABLE purchases_v2 (
-        id INTEGER PRIMARY KEY AUTOINCREMENT,
-        amount REAL NOT NULL CHECK(amount > 0),
-        paid_by INTEGER NOT NULL REFERENCES roommates(id),
-        note TEXT DEFAULT '',
-        split_type TEXT NOT NULL CHECK(split_type IN ('shared', 'personal', 'selective', 'delivery')),
-        split_with TEXT DEFAULT '[]',
-        purchase_date TEXT NOT NULL,
-        created_at TEXT DEFAULT (datetime('now')),
-        deleted INTEGER DEFAULT 0
-      );
-      INSERT INTO purchases_v2 SELECT id, amount, paid_by, note, split_type, '[]', purchase_date, created_at, deleted FROM purchases;
-      DROP TABLE purchases;
-      ALTER TABLE purchases_v2 RENAME TO purchases;
-    `);
-  }
-
-  // Seed default roommates if empty
-  const count = db.prepare('SELECT COUNT(*) as c FROM roommates').get();
-  if (count.c === 0) {
-    const insert = db.prepare('INSERT INTO roommates (name) VALUES (?)');
-    insert.run('Bahaa');
-    insert.run('Diaa');
-    insert.run('Nils');
-  }
-
-  // Set default passwords if none set yet
-  const pwCount = db.prepare('SELECT COUNT(*) as c FROM roommates WHERE password_hash IS NOT NULL').get();
-  if (pwCount.c === 0) {
-    const rows = db.prepare('SELECT id, name FROM roommates').all();
-    const update = db.prepare('UPDATE roommates SET password_hash = ? WHERE id = ?');
-    for (const r of rows) {
+  const { rows } = await pool.query('SELECT COUNT(*)::int AS c FROM roommates');
+  if (rows[0].c === 0) {
+    await pool.query('INSERT INTO roommates (name) VALUES ($1), ($2), ($3)', ['Bahaa', 'Diaa', 'Nils']);
+    const r = await pool.query('SELECT id, name FROM roommates');
+    for (const row of r.rows) {
       const salt = crypto.randomBytes(16).toString('hex');
-      const hash = crypto.pbkdf2Sync(r.name.toLowerCase(), salt, 1000, 64, 'sha512').toString('hex');
-      update.run(salt + ':' + hash, r.id);
+      const hash = crypto.pbkdf2Sync(row.name.toLowerCase(), salt, 1000, 64, 'sha512').toString('hex');
+      await pool.query('UPDATE roommates SET password_hash = $1 WHERE id = $2', [salt + ':' + hash, row.id]);
     }
   }
-
-  return db;
 }
 
-export function verifyPassword(roommateId, password) {
-  const row = db.prepare('SELECT password_hash FROM roommates WHERE id = ?').get(roommateId);
+export function initDb() {
+  if (!initPromise) initPromise = _initDb();
+  return initPromise;
+}
+
+export async function verifyPassword(roommateId, password) {
+  const { rows } = await pool.query('SELECT password_hash FROM roommates WHERE id = $1', [roommateId]);
+  const row = rows[0];
   if (!row || !row.password_hash) return false;
   const [salt, hash] = row.password_hash.split(':');
-  const verify = crypto.pbkdf2Sync(password, salt, 1000, 64, 'sha512').toString('hex');
-  return hash === verify;
+  return crypto.pbkdf2Sync(password, salt, 1000, 64, 'sha512').toString('hex') === hash;
 }
 
-export function updatePassword(roommateId, newPassword) {
+export async function updatePassword(roommateId, newPassword) {
   const salt = crypto.randomBytes(16).toString('hex');
   const hash = crypto.pbkdf2Sync(newPassword, salt, 1000, 64, 'sha512').toString('hex');
-  db.prepare('UPDATE roommates SET password_hash = ? WHERE id = ?').run(salt + ':' + hash, roommateId);
+  await pool.query('UPDATE roommates SET password_hash = $1 WHERE id = $2', [salt + ':' + hash, roommateId]);
 }
 
-export function createSession(roommateId) {
+export async function createSession(roommateId) {
   const token = crypto.randomBytes(32).toString('hex');
-  db.prepare('INSERT INTO sessions (token, roommate_id) VALUES (?, ?)').run(token, roommateId);
+  await pool.query('INSERT INTO sessions (token, roommate_id) VALUES ($1, $2)', [token, roommateId]);
   return token;
 }
 
-export function validateSession(token) {
-  return db.prepare(`
-    SELECT r.id, r.name FROM sessions s
-    JOIN roommates r ON r.id = s.roommate_id
-    WHERE s.token = ?
-  `).get(token) || null;
+export async function validateSession(token) {
+  const { rows } = await pool.query(
+    `SELECT r.id, r.name FROM sessions s JOIN roommates r ON r.id = s.roommate_id WHERE s.token = $1`,
+    [token]
+  );
+  return rows[0] || null;
 }
 
-export function deleteSession(token) {
-  db.prepare('DELETE FROM sessions WHERE token = ?').run(token);
+export async function deleteSession(token) {
+  await pool.query('DELETE FROM sessions WHERE token = $1', [token]);
 }
 
-export function deleteAllSessions(roommateId) {
-  db.prepare('DELETE FROM sessions WHERE roommate_id = ?').run(roommateId);
+export async function deleteAllSessions(roommateId) {
+  await pool.query('DELETE FROM sessions WHERE roommate_id = $1', [roommateId]);
 }
 
-export function getRoommates() {
-  return db.prepare('SELECT id, name FROM roommates ORDER BY id').all();
+export async function getRoommates() {
+  const { rows } = await pool.query('SELECT id, name FROM roommates ORDER BY id');
+  return rows;
 }
 
-export function updateRoommates(names) {
-  const tx = db.transaction((names) => {
-    db.prepare('DELETE FROM roommates').run();
-    const insert = db.prepare('INSERT INTO roommates (name) VALUES (?)');
+export async function updateRoommates(names) {
+  const client = await pool.connect();
+  try {
+    await client.query('BEGIN');
+    await client.query('DELETE FROM roommates');
     for (const name of names) {
-      insert.run(name.trim());
+      await client.query('INSERT INTO roommates (name) VALUES ($1)', [name.trim()]);
     }
-  });
-  tx(names);
+    await client.query('COMMIT');
+  } catch (e) {
+    await client.query('ROLLBACK');
+    throw e;
+  } finally {
+    client.release();
+  }
   return getRoommates();
 }
 
-export function createPurchase({ amount, paid_by, note, split_type, split_with, purchase_date }) {
-  const stmt = db.prepare(`
-    INSERT INTO purchases (amount, paid_by, note, split_type, split_with, purchase_date)
-    VALUES (?, ?, ?, ?, ?, ?)
-  `);
-  const result = stmt.run(amount, paid_by, note || '', split_type, JSON.stringify(split_with || []), purchase_date);
-  return result.lastInsertRowid;
+export async function createPurchase({ amount, paid_by, note, split_type, split_with, purchase_date }) {
+  const { rows } = await pool.query(
+    `INSERT INTO purchases (amount, paid_by, note, split_type, split_with, purchase_date)
+     VALUES ($1, $2, $3, $4, $5, $6) RETURNING id`,
+    [amount, paid_by, note || '', split_type, JSON.stringify(split_with || []), purchase_date]
+  );
+  return rows[0].id;
 }
 
-export function updatePurchase(id, { amount, paid_by, note, split_type, split_with, purchase_date }) {
-  db.prepare(`
-    UPDATE purchases
-    SET amount = ?, paid_by = ?, note = ?, split_type = ?, split_with = ?, purchase_date = ?
-    WHERE id = ? AND deleted = 0
-  `).run(amount, paid_by, note || '', split_type, JSON.stringify(split_with || []), purchase_date, id);
+export async function updatePurchase(id, { amount, paid_by, note, split_type, split_with, purchase_date }) {
+  await pool.query(
+    `UPDATE purchases
+     SET amount = $1, paid_by = $2, note = $3, split_type = $4, split_with = $5, purchase_date = $6
+     WHERE id = $7 AND deleted = 0`,
+    [amount, paid_by, note || '', split_type, JSON.stringify(split_with || []), purchase_date, id]
+  );
 }
 
-export function deletePurchase(id) {
-  db.prepare('UPDATE purchases SET deleted = 1 WHERE id = ?').run(id);
+export async function deletePurchase(id) {
+  await pool.query('UPDATE purchases SET deleted = 1 WHERE id = $1', [id]);
 }
 
-export function getPurchases() {
-  return db.prepare(`
-    SELECT p.id, p.amount, p.paid_by, r.name AS paid_by_name, p.note,
+export async function getPurchases() {
+  const { rows } = await pool.query(`
+    SELECT p.id, p.amount::float8 AS amount, p.paid_by, r.name AS paid_by_name, p.note,
            p.split_type, p.split_with, p.purchase_date, p.created_at
     FROM purchases p
     JOIN roommates r ON r.id = p.paid_by
     WHERE p.deleted = 0
     ORDER BY p.purchase_date DESC, p.created_at DESC
-  `).all();
+  `);
+  return rows;
 }
 
-export function getBalances() {
-  const roommates = getRoommates();
+export async function getBalances() {
+  const roommates = await getRoommates();
   const roommateCount = roommates.length;
 
-  // netPosition[person_id]: total balance effect (positive = owed money)
-  // sharedPaid[person_id]: total shared purchases paid by this person
   const netPosition = {};
   const sharedPaid = {};
   for (const r of roommates) { netPosition[r.id] = 0; sharedPaid[r.id] = 0; }
 
-  const purchases = db.prepare(`SELECT * FROM purchases WHERE deleted = 0`).all();
+  const { rows: purchases } = await pool.query(
+    'SELECT id, amount::float8 AS amount, paid_by, split_type, split_with FROM purchases WHERE deleted = 0'
+  );
 
   for (const p of purchases) {
     const { amount, paid_by, split_type, split_with } = p;
@@ -203,7 +171,6 @@ export function getBalances() {
 
     if (split_type === 'shared') {
       sharedPaid[paid_by] += amount;
-      // Each person owes fair share — tracked via fairShare below
     } else if (split_type === 'selective') {
       const share = amount / (1 + sw.length);
       netPosition[paid_by] += amount - share;
@@ -216,10 +183,8 @@ export function getBalances() {
         if (netPosition[id] !== undefined) netPosition[id] -= amount / sw.length;
       }
     }
-    // 'personal' — no effect on balances
   }
 
-  // Shared purchases fair share
   const sharedTotal = purchases
     .filter(p => p.split_type === 'shared')
     .reduce((sum, p) => sum + p.amount, 0);
@@ -242,46 +207,56 @@ export function getBalances() {
   };
 }
 
-export function settleUp() {
-  const balances = getBalances();
+export async function settleUp() {
+  const balances = await getBalances();
   const totalShared = balances.total_shared_spent;
   const summary = JSON.stringify(balances.per_person);
 
-  const tx = db.transaction(() => {
-    // Soft-delete all non-personal purchases
-    db.prepare("UPDATE purchases SET deleted = 1 WHERE split_type IN ('shared', 'selective', 'delivery') AND deleted = 0").run();
-    // Record settlement
-    db.prepare('INSERT INTO settlements (total_shared, summary) VALUES (?, ?)').run(totalShared, summary);
-  });
-  tx();
+  const client = await pool.connect();
+  try {
+    await client.query('BEGIN');
+    await client.query("UPDATE purchases SET deleted = 1 WHERE split_type IN ('shared', 'selective', 'delivery') AND deleted = 0");
+    await client.query('INSERT INTO settlements (total_shared, summary) VALUES ($1, $2)', [totalShared, summary]);
+    await client.query('COMMIT');
+  } catch (e) {
+    await client.query('ROLLBACK');
+    throw e;
+  } finally {
+    client.release();
+  }
 }
 
-export function getSettlements() {
-  return db.prepare('SELECT * FROM settlements ORDER BY settled_at DESC').all();
+export async function getSettlements() {
+  const { rows } = await pool.query(
+    'SELECT id, settled_at, total_shared::float8 AS total_shared, summary FROM settlements ORDER BY settled_at DESC'
+  );
+  return rows;
 }
 
-export function getMonthlySummary() {
-  return db.prepare(`
-    SELECT strftime('%Y-%m', purchase_date) AS month,
+export async function getMonthlySummary() {
+  const { rows } = await pool.query(`
+    SELECT substring(p.purchase_date from 1 for 7) AS month,
            r.name,
-           SUM(CASE WHEN p.split_type = 'shared' THEN p.amount ELSE 0 END) AS shared_amount,
-           SUM(CASE WHEN p.split_type = 'personal' THEN p.amount ELSE 0 END) AS personal_amount
+           SUM(CASE WHEN p.split_type = 'shared' THEN p.amount ELSE 0 END)::float8 AS shared_amount,
+           SUM(CASE WHEN p.split_type = 'personal' THEN p.amount ELSE 0 END)::float8 AS personal_amount
     FROM purchases p
     JOIN roommates r ON r.id = p.paid_by
     WHERE p.deleted = 0
     GROUP BY month, r.name
     ORDER BY month DESC, r.name
-  `).all();
+  `);
+  return rows;
 }
 
-export function getSuggestions(query) {
+export async function getSuggestions(query) {
   if (!query || query.trim().length === 0) return [];
   const pattern = `%${query.trim()}%`;
-  return db.prepare(`
+  const { rows } = await pool.query(`
     SELECT note FROM purchases
-    WHERE note != '' AND note LIKE ? AND deleted = 0
+    WHERE note != '' AND note LIKE $1 AND deleted = 0
     GROUP BY note
     ORDER BY MAX(created_at) DESC
     LIMIT 8
-  `).all(pattern).map(r => r.note);
+  `, [pattern]);
+  return rows.map(r => r.note);
 }
